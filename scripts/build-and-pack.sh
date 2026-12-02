@@ -4,13 +4,13 @@
 set -e
 
 # Get the directory of the script.
-SCRIPT_DIR=$(dirname $(readlink -f $0))
+SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 
 # Get the directory of the project.
-PROJECT_BASE_DIR=$(dirname $SCRIPT_DIR)
+PROJECT_BASE_DIR=$(dirname "$SCRIPT_DIR")
 
 # Change to the project directory.
-cd $PROJECT_BASE_DIR
+cd "$PROJECT_BASE_DIR"
 
 # Install dependencies, build, and test.
 echo "npm clean install"
@@ -21,6 +21,10 @@ npm run build
 
 echo "npm run test"
 npm run test
+
+# After --, npm passes options to Mocha; "$@" keeps each argument to this script intact.
+echo "npm run test:integration"
+npm run test:integration -- "$@"
 
 # Create a tarball.
 echo "npm pack"
