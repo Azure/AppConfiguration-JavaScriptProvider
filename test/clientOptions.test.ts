@@ -78,6 +78,15 @@ describe("custom client options", function () {
                 }
             });
         };
+        // When a proxy is configured (e.g. in OneBranch), the SDK sends requests through a proxy agent that nock cannot intercept.
+        const savedProxyEnv = new Map<string, string>();
+        for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]) {
+            const value = process.env[name];
+            if (value !== undefined) {
+                savedProxyEnv.set(name, value);
+                delete process.env[name];
+            }
+        }
         let error;
         try {
             await loadPromise();
@@ -85,6 +94,9 @@ describe("custom client options", function () {
             error = e;
             log(`load() rejected after ${countPolicy.count} attempt(s)`);
         } finally {
+            for (const [name, value] of savedProxyEnv) {
+                process.env[name] = value;
+            }
             scope.off("request", onRequest);
             scope.off("replied", onReplied);
         }

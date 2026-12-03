@@ -19,13 +19,6 @@ npm ci
 echo "npm run build"
 npm run build
 
-echo "Proxy-related environment variables:"
-node -e '
-for (const k of ["HTTPS_PROXY","https_proxy","HTTP_PROXY","http_proxy","ALL_PROXY","all_proxy","NO_PROXY","no_proxy"]) {
-  const v = process.env[k];
-  console.log(`  ${k}=${v === undefined ? "<unset>" : v.replace(/\/\/[^@/]*@/, "//***@")}`);
-}'
-
 echo "npm run test"
 npm run test
 
