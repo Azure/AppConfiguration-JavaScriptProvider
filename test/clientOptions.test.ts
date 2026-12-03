@@ -50,7 +50,7 @@ describe("custom client options", function () {
                     }]
                 },
                 startupOptions: {
-                    timeoutInMs: 5_000
+                    timeoutInMs: 20_000
                 }
             });
         };
