@@ -43,6 +43,7 @@ describe("custom client options", function () {
         const countPolicy = new HttpRequestCountPolicy();
         const loadPromise = () => {
             return load(createMockedConnectionString(fakeEndpoint), {
+                replicaDiscoveryEnabled: false,
                 clientOptions: {
                     additionalPolicies: [{
                         policy: countPolicy,
@@ -50,7 +51,7 @@ describe("custom client options", function () {
                     }]
                 },
                 startupOptions: {
-                    timeoutInMs: 20_000
+                    timeoutInMs: 5_000
                 }
             });
         };
