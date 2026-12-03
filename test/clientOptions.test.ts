@@ -53,7 +53,12 @@ describe("custom client options", function () {
 
     it("should retry 2 times by default", async () => {
         const start = Date.now();
-        const log = (message: string) => console.info(`[default retry pid=${process.pid} +${Date.now() - start}ms] ${message}`);
+        const trace: string[] = [];
+        const log = (message: string) => {
+            const elapsed = `+${Date.now() - start}ms`;
+            trace.push(`${elapsed} ${message}`);
+            console.info(`[default retry pid=${process.pid} ${elapsed}] ${message}`);
+        };
         const onRequest = () => log("Nock matched a request");
         const onReplied = () => log("Nock replied with the configured HTTP 500");
         scope.on("request", onRequest);
@@ -83,8 +88,9 @@ describe("custom client options", function () {
             scope.off("request", onRequest);
             scope.off("replied", onReplied);
         }
-        expect(error).not.undefined;
-        expect(countPolicy.count).eq(3);
+        const diagnostic = `Default retry trace: ${trace.join(" | ")}`;
+        expect(error, diagnostic).not.undefined;
+        expect(countPolicy.count, diagnostic).eq(3);
     });
 
     it("should override default retry options", async () => {
