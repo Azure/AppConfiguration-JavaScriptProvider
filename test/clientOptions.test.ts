@@ -1,133 +1,53 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
-/* eslint-disable @typescript-eslint/no-unused-expressions */
 import * as chai from "chai";
 import chaiAsPromised from "chai-as-promised";
+import { createHttpHeaders, RestError } from "@azure/core-rest-pipeline";
+import type { HttpClient, PipelineRetryOptions } from "@azure/core-rest-pipeline";
+import { ConfigurationClientManager } from "../src/configurationClientManager.js";
+import { createMockedConnectionString, sinon } from "./utils/testHelper.js";
+
 chai.use(chaiAsPromised);
-const expect = chai.expect;
-import { load } from "../src/index.js";
-import { createMockedConnectionString } from "./utils/testHelper.js";
-import nock from "nock";
-
-class HttpRequestCountPolicy {
-    count: number;
-    name: string;
-
-    constructor() {
-        this.count = 0;
-        this.name = "HttpRequestCountPolicy";
-    }
-    sendRequest(req, next) {
-        this.count++;
-        return next(req).then(resp => { resp.status = 500; return resp; });
-    }
-    resetCount() {
-        this.count = 0;
-    }
-}
+const assert = chai.assert;
 
 describe("custom client options", function () {
-
-    const fakeEndpoint = "https://azure.azconfig.io";
-    beforeEach(() => {
-        // Thus here mock it to reply 500, in which case the retry mechanism works.
-        nock(fakeEndpoint).persist().get(() => true).reply(500);
+    const respondWith500: HttpClient["sendRequest"] = async (request) => ({
+        request,
+        status: 500,
+        headers: createHttpHeaders()
     });
 
-    afterEach(() => {
-        nock.restore();
-    });
+    async function countAttempts(sendRequest: HttpClient["sendRequest"], retryOptions?: PipelineRetryOptions): Promise<number> {
+        const send = sinon.spy(sendRequest);
+        const manager = new ConfigurationClientManager(createMockedConnectionString(), {
+            replicaDiscoveryEnabled: false,
+            clientOptions: {
+                httpClient: { sendRequest: send },
+                retryOptions: { retryDelayInMs: 0, ...retryOptions }
+            }
+        });
+        await manager.init();
+        const [{ client }] = await manager.getClients();
+
+        // Count retries for one SDK request, independently of the provider's startup retry loop.
+        await assert.isRejected(client.getConfigurationSetting({ key: "test" }), RestError);
+        return send.callCount;
+    }
 
     it("should retry 2 times by default", async () => {
-        const countPolicy = new HttpRequestCountPolicy();
-        const loadPromise = () => {
-            return load(createMockedConnectionString(fakeEndpoint), {
-                clientOptions: {
-                    additionalPolicies: [{
-                        policy: countPolicy,
-                        position: "perRetry"
-                    }]
-                },
-                startupOptions: {
-                    timeoutInMs: 5_000
-                }
-            });
-        };
-        let error;
-        try {
-            await loadPromise();
-        } catch (e) {
-            error = e;
-        }
-        expect(error).not.undefined;
-        expect(countPolicy.count).eq(3);
+        assert.equal(await countAttempts(respondWith500), 3);
     });
 
     it("should override default retry options", async () => {
-        const countPolicy = new HttpRequestCountPolicy();
-        const loadWithMaxRetries = (maxRetries: number) => {
-            return load(createMockedConnectionString(fakeEndpoint), {
-                clientOptions: {
-                    additionalPolicies: [{
-                        policy: countPolicy,
-                        position: "perRetry"
-                    }],
-                    retryOptions: {
-                        maxRetries
-                    }
-                },
-                startupOptions: {
-                    timeoutInMs: 5_000
-                }
-            });
-        };
-
-        let error;
-        try {
-            error = undefined;
-            await loadWithMaxRetries(0);
-        } catch (e) {
-            error = e;
-        }
-        expect(error).not.undefined;
-        expect(countPolicy.count).eq(1);
-
-        countPolicy.resetCount();
-        try {
-            error = undefined;
-            await loadWithMaxRetries(1);
-        } catch (e) {
-            error = e;
-        }
-        expect(error).not.undefined;
-        expect(countPolicy.count).eq(2);
+        assert.equal(await countAttempts(respondWith500, { maxRetries: 0 }), 1);
+        assert.equal(await countAttempts(respondWith500, { maxRetries: 1 }), 2);
     });
 
     it("should retry on DNS failure", async () => {
-        nock.restore(); // stop mocking with 500 error but sending real requests which will fail with ENOTFOUND
-        const countPolicy = new HttpRequestCountPolicy();
-        const loadPromise = () => {
-            return load(createMockedConnectionString(fakeEndpoint), {
-                clientOptions: {
-                    additionalPolicies: [{
-                        policy: countPolicy,
-                        position: "perRetry"
-                    }]
-                },
-                startupOptions: {
-                    timeoutInMs: 5_000
-                }
-            });
-        };
-        let error;
-        try {
-            await loadPromise();
-        } catch (e) {
-            error = e;
-        }
-        expect(error).not.undefined;
-        expect(countPolicy.count).eq(3);
+        const attempts = await countAttempts(async () => {
+            throw new RestError("DNS lookup failed", { code: "ENOTFOUND" });
+        });
+        assert.equal(attempts, 3);
     });
 });
-/* eslint-enable @typescript-eslint/no-unused-expressions */
