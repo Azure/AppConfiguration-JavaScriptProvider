@@ -22,9 +22,8 @@ npm run build
 echo "npm run test"
 npm run test
 
-# After --, npm passes options to Mocha; "$@" keeps each argument to this script intact.
 echo "npm run test:integration"
-npm run test:integration -- "$@"
+npm run test:integration
 
 # Create a tarball.
 echo "npm pack"
