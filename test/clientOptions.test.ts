@@ -8,7 +8,21 @@ chai.use(chaiAsPromised);
 const expect = chai.expect;
 import { load } from "../src/index.js";
 import { createMockedConnectionString } from "./utils/testHelper.js";
-import nock from "nock";
+import { createHttpHeaders } from "@azure/core-rest-pipeline";
+import type { HttpClient, PipelineRequest, PipelineResponse } from "@azure/core-rest-pipeline";
+
+// Replies 500 without sending the request, so retries are counted regardless of network or proxy settings.
+class MockHttpClient implements HttpClient {
+    count = 0;
+
+    async sendRequest(request: PipelineRequest): Promise<PipelineResponse> {
+        this.count++;
+        return { request, status: 500, headers: createHttpHeaders() };
+    }
+    resetCount() {
+        this.count = 0;
+    }
+}
 
 class HttpRequestCountPolicy {
     count: number;
@@ -22,32 +36,18 @@ class HttpRequestCountPolicy {
         this.count++;
         return next(req).then(resp => { resp.status = 500; return resp; });
     }
-    resetCount() {
-        this.count = 0;
-    }
 }
 
 describe("custom client options", function () {
 
     const fakeEndpoint = "https://azure.azconfig.io";
-    beforeEach(() => {
-        // Thus here mock it to reply 500, in which case the retry mechanism works.
-        nock(fakeEndpoint).persist().get(() => true).reply(500);
-    });
-
-    afterEach(() => {
-        nock.restore();
-    });
 
     it("should retry 2 times by default", async () => {
-        const countPolicy = new HttpRequestCountPolicy();
+        const httpClient = new MockHttpClient();
         const loadPromise = () => {
             return load(createMockedConnectionString(fakeEndpoint), {
                 clientOptions: {
-                    additionalPolicies: [{
-                        policy: countPolicy,
-                        position: "perRetry"
-                    }]
+                    httpClient
                 },
                 startupOptions: {
                     timeoutInMs: 5_000
@@ -61,18 +61,15 @@ describe("custom client options", function () {
             error = e;
         }
         expect(error).not.undefined;
-        expect(countPolicy.count).eq(3);
+        expect(httpClient.count).eq(3);
     });
 
     it("should override default retry options", async () => {
-        const countPolicy = new HttpRequestCountPolicy();
+        const httpClient = new MockHttpClient();
         const loadWithMaxRetries = (maxRetries: number) => {
             return load(createMockedConnectionString(fakeEndpoint), {
                 clientOptions: {
-                    additionalPolicies: [{
-                        policy: countPolicy,
-                        position: "perRetry"
-                    }],
+                    httpClient,
                     retryOptions: {
                         maxRetries
                     }
@@ -91,9 +88,9 @@ describe("custom client options", function () {
             error = e;
         }
         expect(error).not.undefined;
-        expect(countPolicy.count).eq(1);
+        expect(httpClient.count).eq(1);
 
-        countPolicy.resetCount();
+        httpClient.resetCount();
         try {
             error = undefined;
             await loadWithMaxRetries(1);
@@ -101,11 +98,11 @@ describe("custom client options", function () {
             error = e;
         }
         expect(error).not.undefined;
-        expect(countPolicy.count).eq(2);
+        expect(httpClient.count).eq(2);
     });
 
     it("should retry on DNS failure", async () => {
-        nock.restore(); // stop mocking with 500 error but sending real requests which will fail with ENOTFOUND
+        // Send real requests, which will fail with ENOTFOUND.
         const countPolicy = new HttpRequestCountPolicy();
         const loadPromise = () => {
             return load(createMockedConnectionString(fakeEndpoint), {
