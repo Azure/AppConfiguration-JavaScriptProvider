@@ -8,30 +8,19 @@ chai.use(chaiAsPromised);
 const expect = chai.expect;
 import { load } from "../src/index.js";
 import { createMockedConnectionString } from "./utils/testHelper.js";
-import type { PipelineRequest, SendRequest } from "@azure/core-rest-pipeline";
 import nock from "nock";
 
 class HttpRequestCountPolicy {
     count: number;
     name: string;
 
-    constructor(private readonly log?: (message: string) => void) {
+    constructor() {
         this.count = 0;
         this.name = "HttpRequestCountPolicy";
     }
-    sendRequest(req: PipelineRequest, next: SendRequest) {
-        const attempt = ++this.count;
-        this.log?.(`SDK attempt ${attempt} started`);
-        return next(req).then(resp => {
-            this.log?.(`SDK attempt ${attempt} received HTTP ${resp.status} before the test override`);
-            resp.status = 500;
-            return resp;
-        }, (error: unknown) => {
-            const name = error instanceof Error ? error.name : "unknown error";
-            const code = error instanceof Error && "code" in error ? error.code : undefined;
-            this.log?.(`SDK attempt ${attempt} failed: ${name}${typeof code === "string" ? ` (${code})` : ""}`);
-            throw error;
-        });
+    sendRequest(req, next) {
+        this.count++;
+        return next(req).then(resp => { resp.status = 500; return resp; });
     }
     resetCount() {
         this.count = 0;
@@ -41,10 +30,9 @@ class HttpRequestCountPolicy {
 describe("custom client options", function () {
 
     const fakeEndpoint = "https://azure.azconfig.io";
-    let scope: nock.Scope;
     beforeEach(() => {
         // Thus here mock it to reply 500, in which case the retry mechanism works.
-        scope = nock(fakeEndpoint).persist().get(() => true).reply(500);
+        nock(fakeEndpoint).persist().get(() => true).reply(500);
     });
 
     afterEach(() => {
@@ -52,19 +40,7 @@ describe("custom client options", function () {
     });
 
     it("should retry 2 times by default", async () => {
-        const start = Date.now();
-        const trace: string[] = [];
-        const log = (message: string) => {
-            const elapsed = `+${Date.now() - start}ms`;
-            trace.push(`${elapsed} ${message}`);
-            console.info(`[default retry pid=${process.pid} ${elapsed}] ${message}`);
-        };
-        const onRequest = () => log("Nock matched a request");
-        const onReplied = () => log("Nock replied with the configured HTTP 500");
-        scope.on("request", onRequest);
-        scope.on("replied", onReplied);
-        log(`Nock active: ${nock.isActive()}`);
-        const countPolicy = new HttpRequestCountPolicy(log);
+        const countPolicy = new HttpRequestCountPolicy();
         const loadPromise = () => {
             return load(createMockedConnectionString(fakeEndpoint), {
                 clientOptions: {
@@ -92,17 +68,13 @@ describe("custom client options", function () {
             await loadPromise();
         } catch (e) {
             error = e;
-            log(`load() rejected after ${countPolicy.count} attempt(s)`);
         } finally {
             for (const [name, value] of savedProxyEnv) {
                 process.env[name] = value;
             }
-            scope.off("request", onRequest);
-            scope.off("replied", onReplied);
         }
-        const diagnostic = `Default retry trace: ${trace.join(" | ")}`;
-        expect(error, diagnostic).not.undefined;
-        expect(countPolicy.count, diagnostic).eq(3);
+        expect(error).not.undefined;
+        expect(countPolicy.count).eq(3);
     });
 
     it("should override default retry options", async () => {
