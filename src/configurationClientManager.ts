@@ -39,7 +39,7 @@ export class ConfigurationClientManager {
     #appConfigOptions: AzureAppConfigurationOptions | undefined;
     #validDomain: string; // valid domain for the primary endpoint, which is used to discover replicas
     #staticClients: ConfigurationClientWrapper[]; // there should always be only one static client
-    #dynamicClients: ConfigurationClientWrapper[];
+    #dynamicClients: ConfigurationClientWrapper[] = [];
     #replicaCount: number = 0;
     #lastFallbackClientUpdateTime: number = 0; // enforce to discover fallback client when it is expired
     #lastFallbackClientRefreshAttempt: number = 0; // avoid refreshing clients before the minimal refresh interval
