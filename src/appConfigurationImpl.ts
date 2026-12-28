@@ -309,6 +309,10 @@ export class AzureAppConfigurationImpl implements AzureAppConfiguration {
         const data: Record<string, any> = {};
         for (const [key, value] of this.#configMap) {
             const segments = key.split(separator);
+            // "__proto__" would resolve to Object.prototype instead of creating a nested object.
+            if (segments.includes("__proto__")) {
+                throw new InvalidOperationError(`Failed to construct configuration object: Invalid key: ${key}`);
+            }
             let current = data;
             // construct hierarchical data object along the path
             for (let i = 0; i < segments.length - 1; i++) {
