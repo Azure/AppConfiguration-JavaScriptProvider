@@ -4,11 +4,13 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions */
 import * as chai from "chai";
 import chaiAsPromised from "chai-as-promised";
+import * as sinon from "sinon";
+import { Resolver } from "dns/promises";
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 import { load } from "../src/index.js";
 import { createMockedConnectionString, createMockedFeatureFlag, createMockedKeyValue, mockConfigurationManagerGetClients, restoreMocks } from "./utils/testHelper.js";
-import { getValidDomain, isValidEndpoint } from "../src/configurationClientManager.js";
+import { ConfigurationClientManager, getValidDomain, isValidEndpoint } from "../src/configurationClientManager.js";
 
 const mockedKVs = [{
     key: "app.settings.fontColor",
@@ -62,6 +64,16 @@ describe("failover", function () {
         expect(settings).not.undefined;
         expect(settings.get("feature_management")).not.undefined;
         expect(settings.get<any>("feature_management").feature_flags).not.undefined;
+    });
+
+    it("should only return the static client when replica discovery fails", async () => {
+        sinon.stub(Resolver.prototype, "resolveSrv").rejects(Object.assign(new Error("querySrv ESERVFAIL"), { code: "ESERVFAIL" }));
+
+        const clientManager = new ConfigurationClientManager(createMockedConnectionString());
+        await clientManager.init();
+        const clients = await clientManager.getClients();
+
+        expect(clients.map(client => client.endpoint)).deep.eq([clientManager.endpoint.origin]);
     });
 
     it("should validate endpoint", () => {
