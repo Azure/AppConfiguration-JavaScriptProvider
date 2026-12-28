@@ -113,6 +113,9 @@ const mockedKVs = [{
     key: "app6_markets.markets.gb",
     value: JSON.stringify({ currency: "GBP" }),
     contentType: "application/json"
+}, {
+    key: "__proto__.polluted",
+    value: "true"
 }
 ].map(createMockedKeyValue);
 
@@ -589,6 +592,20 @@ describe("load", function () {
             // @ts-ignore
             settings.constructConfigurationObject({ separator: "%" });
         }).to.throw("Invalid separator '%'. Supported values: '.', ',', ';', '-', '_', '__', '/', ':'.");
+    });
+
+    it("should throw error when construct configuration object with __proto__ key segment", async () => {
+        const connectionString = createMockedConnectionString();
+        const settings = await load(connectionString, {
+            selectors: [{
+                keyFilter: "__proto__.*"
+            }]
+        });
+        expect(settings).not.undefined;
+        expect(() => {
+            settings.constructConfigurationObject();
+        }).to.throw("Failed to construct configuration object: Invalid key: __proto__.polluted");
+        expect(({} as any).polluted).undefined;
     });
 
     it("should call constructConfigurationObject twice without throwing for JSON content-type keys with overlapping hierarchy", async () => {
