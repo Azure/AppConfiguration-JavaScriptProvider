@@ -1069,12 +1069,11 @@ function getValidFeatureFlagSelectors(selectors?: SettingSelector[]): SettingSel
         // Default selector: key: *, label: \0
         return [{ keyFilter: `${featureFlagPrefix}${KeyFilter.Any}`, labelFilter: LabelFilter.Null }];
     }
-    selectors.forEach(selector => {
-        if (selector.keyFilter) {
-            selector.keyFilter = `${featureFlagPrefix}${selector.keyFilter}`;
-        }
-    });
-    return getValidSettingSelectors(selectors);
+    // Copy the selectors, as the caller may reuse the same options for another load.
+    const prefixedSelectors = selectors.map(selector => selector.keyFilter
+        ? { ...selector, keyFilter: `${featureFlagPrefix}${selector.keyFilter}` }
+        : selector);
+    return getValidSettingSelectors(prefixedSelectors);
 }
 
 function validateTagFilters(tagFilters: string[]): void {

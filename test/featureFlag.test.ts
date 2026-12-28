@@ -270,6 +270,23 @@ describe("feature flags", function () {
         expect((featureFlags as []).length).equals(2);
     });
 
+    it("should load the same feature flags when options are reused", async () => {
+        const connectionString = createMockedConnectionString();
+        const options = {
+            featureFlagOptions: {
+                enabled: true,
+                selectors: [{
+                    keyFilter: "Alpha*"
+                }]
+            }
+        };
+        await load(connectionString, options);
+        const settings = await load(connectionString, options);
+
+        expect(settings.get<any>("feature_management").feature_flags.length).equals(2);
+        expect(options.featureFlagOptions.selectors[0].keyFilter).equals("Alpha*");
+    });
+
     it("should parse variant", async () => {
         const connectionString = createMockedConnectionString();
         const settings = await load(connectionString, {
